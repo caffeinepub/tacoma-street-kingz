@@ -192,7 +192,22 @@ export default function RacesTab() {
           src="/assets/generated/race-banner.dim_800x400.jpg"
           alt="Race"
           className="w-full h-44 object-cover"
+          loading="lazy"
+          onError={(e) => {
+            const target = e.currentTarget as HTMLImageElement;
+            target.style.display = "none";
+            const placeholder = target.nextElementSibling as HTMLElement;
+            if (placeholder) placeholder.style.display = "flex";
+          }}
         />
+        <div
+          className="w-full h-44 bg-gradient-to-br from-zinc-900 to-zinc-800 items-center justify-center hidden"
+          aria-hidden="true"
+        >
+          <span className="text-2xl font-black text-neon-orange font-display uppercase">
+            Race Zone
+          </span>
+        </div>
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
         <div className="absolute bottom-4 left-4">
           <span className="font-display text-xs uppercase tracking-widest text-neon-green font-bold">

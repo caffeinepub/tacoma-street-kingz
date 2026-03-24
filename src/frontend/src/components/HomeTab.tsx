@@ -14,6 +14,7 @@ interface Meetup {
   time: string;
   description: string;
   createdBy: string;
+  createdByPrincipal?: string;
   rsvpCount: number;
   backendId?: number;
 }
@@ -55,7 +56,13 @@ const LOCATIONS = [
   "Orting Valley Loop",
 ];
 
-export default function HomeTab() {
+const ADMIN_PASSWORD = "TSK_ADMIN_2024";
+
+interface HomeTabProps {
+  isAdmin?: boolean;
+}
+
+export default function HomeTab({ isAdmin = false }: HomeTabProps) {
   const { actor } = useActor();
   const { identity } = useInternetIdentity();
   const [meetups, setMeetups] = useState<Meetup[]>(SAMPLE_MEETUPS);
@@ -101,6 +108,23 @@ export default function HomeTab() {
     }
   };
 
+  const handleDelete = async (meetup: Meetup) => {
+    // Optimistically remove from local state
+    setMeetups((prev) => prev.filter((m) => m.id !== meetup.id));
+    toast.success("Meetup removed");
+    // If admin and has a backendId, also delete on backend (fire and forget)
+    if (isAdmin && meetup.backendId !== undefined && actor) {
+      try {
+        await (actor as any).adminDeleteMeetup(
+          ADMIN_PASSWORD,
+          BigInt(meetup.backendId),
+        );
+      } catch {
+        // ignore backend errors
+      }
+    }
+  };
+
   const handleCreate = async () => {
     if (!newMeetup.location || !newMeetup.time || !newMeetup.description) {
       toast.error("Fill in all fields");
@@ -124,6 +148,7 @@ export default function HomeTab() {
         time: newMeetup.time,
         description: newMeetup.description,
         createdBy: principal?.slice(0, 8) ?? "You",
+        createdByPrincipal: principal,
         rsvpCount: 1,
         backendId,
       };
@@ -146,7 +171,22 @@ export default function HomeTab() {
           src="/assets/generated/meetup-scene.dim_800x400.jpg"
           alt="Central Hub"
           className="w-full h-48 object-cover"
+          loading="lazy"
+          onError={(e) => {
+            const target = e.currentTarget as HTMLImageElement;
+            target.style.display = "none";
+            const placeholder = target.nextElementSibling as HTMLElement;
+            if (placeholder) placeholder.style.display = "flex";
+          }}
         />
+        <div
+          className="w-full h-48 bg-gradient-to-br from-zinc-900 to-zinc-800 items-center justify-center hidden"
+          aria-hidden="true"
+        >
+          <span className="text-2xl font-black text-neon-green font-display uppercase">
+            Central Hub
+          </span>
+        </div>
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
         <div className="absolute bottom-0 left-0 right-0 p-4">
           <span className="text-xs text-neon-green uppercase tracking-widest font-bold">
@@ -166,69 +206,72 @@ export default function HomeTab() {
       </div>
 
       <div className="px-4 space-y-6">
-        {/* Meetups header */}
+        {/* Section Header */}
         <div className="flex items-center justify-between">
-          <h3 className="font-display text-base uppercase tracking-widest font-bold text-foreground">
-            Upcoming Meets
-          </h3>
+          <div>
+            <h3 className="font-display font-black uppercase tracking-wide text-neon-orange">
+              Active Meetups
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              RSVP or check in for points
+            </p>
+          </div>
           <Button
             size="sm"
             onClick={() => setShowCreate(!showCreate)}
             data-ocid="home.open_modal_button"
-            className="bg-primary text-primary-foreground text-xs uppercase tracking-wider"
+            className="bg-primary/20 border border-primary text-primary hover:bg-primary/30 text-xs uppercase tracking-wider"
+            variant="outline"
           >
-            Post Meet
+            + Post Meet
           </Button>
         </div>
 
         {/* Create Meetup Form */}
         {showCreate && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="bg-card border neon-border-purple rounded-xl p-4 space-y-3"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="bg-card border border-border rounded-xl p-4 space-y-3"
             data-ocid="home.modal"
           >
-            <h4 className="font-display text-sm uppercase tracking-wider text-neon-purple">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-neon-green">
               Post a Meetup
             </h4>
-            <div className="space-y-2">
-              <select
-                value={newMeetup.location}
-                onChange={(e) =>
-                  setNewMeetup((p) => ({ ...p, location: e.target.value }))
-                }
-                data-ocid="home.select"
-                className="w-full bg-input border border-border rounded-md px-3 py-2 text-sm text-foreground"
-              >
-                <option value="">Select location...</option>
-                {LOCATIONS.map((l) => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-              <Input
-                placeholder="Date & Time (e.g. Fri Mar 27, 9PM)"
-                value={newMeetup.time}
-                onChange={(e) =>
-                  setNewMeetup((p) => ({ ...p, time: e.target.value }))
-                }
-                data-ocid="home.input"
-                className="bg-input border-border text-foreground text-sm"
-              />
-              <Textarea
-                placeholder="Description..."
-                value={newMeetup.description}
-                onChange={(e) =>
-                  setNewMeetup((p) => ({ ...p, description: e.target.value }))
-                }
-                data-ocid="home.textarea"
-                className="bg-input border-border text-foreground text-sm resize-none"
-                rows={2}
-              />
-            </div>
+            <select
+              value={newMeetup.location}
+              onChange={(e) =>
+                setNewMeetup((p) => ({ ...p, location: e.target.value }))
+              }
+              data-ocid="home.select"
+              className="w-full bg-input border border-border rounded-md px-3 py-2 text-sm text-foreground"
+            >
+              <option value="">Select location...</option>
+              {LOCATIONS.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <Input
+              placeholder="Time (e.g. Fri Mar 27, 9:00 PM)"
+              value={newMeetup.time}
+              onChange={(e) =>
+                setNewMeetup((p) => ({ ...p, time: e.target.value }))
+              }
+              data-ocid="home.input"
+              className="bg-input border-border text-foreground text-sm"
+            />
+            <Textarea
+              placeholder="What's the vibe? Details..."
+              value={newMeetup.description}
+              onChange={(e) =>
+                setNewMeetup((p) => ({ ...p, description: e.target.value }))
+              }
+              data-ocid="home.textarea"
+              className="bg-input border-border text-foreground text-sm resize-none"
+              rows={3}
+            />
             <div className="flex gap-2">
               <Button
                 size="sm"
@@ -254,66 +297,83 @@ export default function HomeTab() {
 
         {/* Meetup List */}
         <div className="space-y-3" data-ocid="home.list">
-          {meetups.map((meetup, idx) => (
-            <motion.div
-              key={meetup.id}
-              initial={{ opacity: 0, x: -12 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: idx * 0.05 }}
-              className="bg-card border border-border rounded-xl p-4 space-y-3"
-              data-ocid={`home.item.${idx + 1}`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex-1 min-w-0">
-                  <div className="mb-1">
-                    <span className="text-xs text-neon-orange font-medium">
-                      {meetup.location}
-                    </span>
+          {meetups.map((meetup, idx) => {
+            const canDelete =
+              isAdmin ||
+              (principal !== undefined &&
+                meetup.createdByPrincipal === principal);
+            return (
+              <motion.div
+                key={meetup.id}
+                initial={{ opacity: 0, x: -12 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: idx * 0.05 }}
+                className="bg-card border border-border rounded-xl p-4 space-y-3"
+                data-ocid={`home.item.${idx + 1}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="mb-1">
+                      <span className="text-xs text-neon-orange font-medium">
+                        {meetup.location}
+                      </span>
+                    </div>
+                    <p className="text-sm text-foreground line-clamp-2">
+                      {meetup.description}
+                    </p>
                   </div>
-                  <p className="text-sm text-foreground line-clamp-2">
-                    {meetup.description}
-                  </p>
+                  {rsvpd.has(meetup.id) && (
+                    <Badge className="bg-neon-green/10 text-neon-green border-0 text-xs shrink-0">
+                      RSVPd
+                    </Badge>
+                  )}
                 </div>
-                {rsvpd.has(meetup.id) && (
-                  <Badge className="bg-neon-green/10 text-neon-green border-0 text-xs shrink-0">
-                    RSVPd
-                  </Badge>
-                )}
-              </div>
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <div className="flex items-center gap-3">
-                  <span>{meetup.time}</span>
-                  <span>{meetup.rsvpCount} going</span>
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <div className="flex items-center gap-3">
+                    <span>{meetup.time}</span>
+                    <span>{meetup.rsvpCount} going</span>
+                  </div>
+                  <span>by {meetup.createdBy}</span>
                 </div>
-                <span>by {meetup.createdBy}</span>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleRsvp(meetup, idx)}
-                  disabled={rsvpd.has(meetup.id)}
-                  data-ocid={`home.${idx + 1}.secondary_button`}
-                  className="flex-1 text-xs uppercase tracking-wider border-border hover:border-neon-green hover:text-neon-green"
-                >
-                  {rsvpd.has(meetup.id) ? "RSVPd" : "RSVP"}
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => handleCheckIn(meetup)}
-                  disabled={checkedIn.has(meetup.id)}
-                  data-ocid={`home.${idx + 1}.primary_button`}
-                  className={`flex-1 text-xs uppercase tracking-wider ${
-                    checkedIn.has(meetup.id)
-                      ? "bg-muted text-muted-foreground"
-                      : "bg-primary text-primary-foreground"
-                  }`}
-                >
-                  {checkedIn.has(meetup.id) ? "Checked In" : "Check In +50"}
-                </Button>
-              </div>
-            </motion.div>
-          ))}
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleRsvp(meetup, idx)}
+                    disabled={rsvpd.has(meetup.id)}
+                    data-ocid={`home.${idx + 1}.secondary_button`}
+                    className="flex-1 text-xs uppercase tracking-wider border-border hover:border-neon-green hover:text-neon-green"
+                  >
+                    {rsvpd.has(meetup.id) ? "RSVPd" : "RSVP"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => handleCheckIn(meetup)}
+                    disabled={checkedIn.has(meetup.id)}
+                    data-ocid={`home.${idx + 1}.primary_button`}
+                    className={`flex-1 text-xs uppercase tracking-wider ${
+                      checkedIn.has(meetup.id)
+                        ? "bg-muted text-muted-foreground"
+                        : "bg-primary text-primary-foreground"
+                    }`}
+                  >
+                    {checkedIn.has(meetup.id) ? "Checked In" : "Check In +50"}
+                  </Button>
+                  {canDelete && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleDelete(meetup)}
+                      data-ocid={`home.${idx + 1}.delete_button`}
+                      className="text-xs uppercase tracking-wider border-destructive/50 text-destructive hover:bg-destructive/10"
+                    >
+                      Delete
+                    </Button>
+                  )}
+                </div>
+              </motion.div>
+            );
+          })}
         </div>
 
         {/* Footer */}

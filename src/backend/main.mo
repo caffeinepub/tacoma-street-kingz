@@ -8,20 +8,27 @@ import Runtime "mo:core/Runtime";
 import Iter "mo:core/Iter";
 import List "mo:core/List";
 import Principal "mo:core/Principal";
+import Int "mo:core/Int";
 
 import MixinAuthorization "authorization/MixinAuthorization";
 import AccessControl "authorization/access-control";
 import Storage "blob-storage/Storage";
 import MixinStorage "blob-storage/Mixin";
 
-import Migration "migration";
 
-(with migration = Migration.run)
+
+
 actor {
   // Access control and blob storage - shared & persistent
   let accessControlState = AccessControl.initState();
   include MixinAuthorization(accessControlState);
   include MixinStorage();
+
+  // Time constants (nanoseconds)
+  let DAY_NS : Int = 86_400_000_000_000;
+  let TRIAL_DAYS : Int = 60;
+  let SUB_DAYS : Int = 90;
+  let GRACE_DAYS : Int = 5;
 
   type UserCredentials = {
     username : Text;
@@ -83,6 +90,20 @@ actor {
     timestamp : Time.Time;
   };
 
+  // Subscription
+  type SubscriptionStatus = {
+    #trial;     // In free trial
+    #active;    // Paid and active
+    #grace;     // Past due, in grace period
+    #locked;    // No access
+  };
+
+  type SubscriptionInfo = {
+    trialStartNs : Time.Time;
+    accessUntilNs : Time.Time; // 0 = trial only, >0 = paid until
+    adminGranted : Bool;
+  };
+
   // Persistent state
   let raceRecords = Map.empty<Principal, RaceRecord>();
   let chatMessages = List.empty<ChatMessage>();
@@ -90,6 +111,7 @@ actor {
   let hideEntries = Map.empty<Principal, HideEntry>();
   let worldState = Map.empty<Text, Text>();
   let messages = List.empty<Text>();
+  let subscriptions = Map.empty<Principal, SubscriptionInfo>();
 
   // Persistent mission completions: principal -> list of completed mission titles
   let missionCompletions = Map.empty<Principal, List.List<Text>>();
@@ -137,6 +159,23 @@ actor {
   var nextChallengeId = 1;
 
   //
+  // Clubs
+  //
+  type Club = {
+    id : Nat;
+    name : Text;
+    founderUsername : Text;
+    totalPoints : Nat;
+  };
+
+  let clubs = Map.empty<Nat, Club>();
+  let clubMembers = Map.empty<Nat, List.List<Principal>>(); // clubId -> list of members
+  let playerClub = Map.empty<Principal, Nat>(); // principal -> clubId
+  var nextClubId = 1;
+
+
+
+  //
   // User Profiles
   //
   type UserProfile = {
@@ -169,6 +208,112 @@ actor {
       };
     };
     null;
+  };
+
+  //
+  // Subscription Management
+  //
+  func computeStatus(sub : SubscriptionInfo) : SubscriptionStatus {
+    let now = Time.now();
+    let trialEnd = sub.trialStartNs + TRIAL_DAYS * DAY_NS;
+    let graceEnd = trialEnd + GRACE_DAYS * DAY_NS;
+
+    if (sub.adminGranted) { return #active };
+
+    if (sub.accessUntilNs > 0) {
+      // Has paid subscription
+      let paidGraceEnd = sub.accessUntilNs + GRACE_DAYS * DAY_NS;
+      if (now <= sub.accessUntilNs) { return #active }
+      else if (now <= paidGraceEnd) { return #grace }
+      else { return #locked };
+    };
+
+    // Trial logic
+    if (now <= trialEnd) { return #trial }
+    else if (now <= graceEnd) { return #grace }
+    else { return #locked };
+  };
+
+  public shared ({ caller }) func initSubscription() : async SubscriptionStatus {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      Runtime.trap("Unauthorized");
+    };
+    switch (subscriptions.get(caller)) {
+      case (?sub) { computeStatus(sub) };
+      case (null) {
+        let sub = {
+          trialStartNs = Time.now();
+          accessUntilNs = 0;
+          adminGranted = false;
+        };
+        subscriptions.add(caller, sub);
+        #trial;
+      };
+    };
+  };
+
+  public query ({ caller }) func getMySubscriptionStatus() : async SubscriptionStatus {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      Runtime.trap("Unauthorized");
+    };
+    switch (subscriptions.get(caller)) {
+      case (null) { #trial }; // New user, treat as trial
+      case (?sub) { computeStatus(sub) };
+    };
+  };
+
+  public query ({ caller }) func getSubscriptionInfo() : async ?{ trialStartNs : Time.Time; accessUntilNs : Time.Time; adminGranted : Bool; status : SubscriptionStatus } {
+    switch (subscriptions.get(caller)) {
+      case (null) { null };
+      case (?sub) {
+        ?{
+          trialStartNs = sub.trialStartNs;
+          accessUntilNs = sub.accessUntilNs;
+          adminGranted = sub.adminGranted;
+          status = computeStatus(sub);
+        };
+      };
+    };
+  };
+
+  // Admin: grant access by username for 90 days
+  public shared ({ caller }) func grantAccessByUsername(username : Text) : async () {
+    if (not AccessControl.isAdmin(accessControlState, caller)) {
+      Runtime.trap("Unauthorized: Admins only");
+    };
+    let target = switch (findPrincipalByUsername(username)) {
+      case (null) { Runtime.trap("User not found: " # username) };
+      case (?p) { p };
+    };
+    let existing = switch (subscriptions.get(target)) {
+      case (null) { { trialStartNs = Time.now(); accessUntilNs = 0; adminGranted = false } };
+      case (?s) { s };
+    };
+    subscriptions.add(target, {
+      existing with
+      accessUntilNs = Time.now() + SUB_DAYS * DAY_NS;
+      adminGranted = true;
+    });
+  };
+
+  // Admin: revoke access
+  public shared ({ caller }) func revokeAccessByUsername(username : Text) : async () {
+    if (not AccessControl.isAdmin(accessControlState, caller)) {
+      Runtime.trap("Unauthorized: Admins only");
+    };
+    let target = switch (findPrincipalByUsername(username)) {
+      case (null) { Runtime.trap("User not found: " # username) };
+      case (?p) { p };
+    };
+    let existing = switch (subscriptions.get(target)) {
+      case (null) { { trialStartNs = Time.now(); accessUntilNs = 0; adminGranted = false } };
+      case (?s) { s };
+    };
+    subscriptions.add(target, {
+      existing with
+      accessUntilNs = 0;
+      adminGranted = false;
+    });
   };
 
   public query ({ caller }) func getCallerUserProfile() : async ?UserProfile {
@@ -542,7 +687,22 @@ actor {
     raceChallenges.add(challengeId, { challenge with status = #accepted });
   };
 
-  public shared ({ caller }) func declareWinner(challengeId : Nat, winnerUsername : Text) : async () {
+  
+  func awardClubPoints(winnerPrincipal : Principal, points : Nat) {
+    switch (playerClub.get(winnerPrincipal)) {
+      case (null) {};
+      case (?cid) {
+        switch (clubs.get(cid)) {
+          case (null) {};
+          case (?club) {
+            clubs.add(cid, { club with totalPoints = club.totalPoints + points });
+          };
+        };
+      };
+    };
+  };
+
+public shared ({ caller }) func declareWinner(challengeId : Nat, winnerUsername : Text) : async () {
     if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
       Runtime.trap("Unauthorized: Only users can declare winners");
     };
@@ -586,6 +746,7 @@ actor {
               battleWins = winnerProfile.battleWins + 1;
               lastSeen = Time.now();
             });
+            awardClubPoints(winnerPrincipal, points);
           };
         };
       };
@@ -650,6 +811,7 @@ actor {
               battleWins = challengerProfile.battleWins + 1;
               lastSeen = Time.now();
             });
+            awardClubPoints(challengerPrincipal, 75);
           };
         };
       };
@@ -692,4 +854,262 @@ actor {
 
     raceChallenges.values().toArray().filter(func(c) { c.challenger == callerProfile.username or c.opponent == callerProfile.username });
   };
+
+  // =====================================================================
+  // PASSWORD-BASED ADMIN FUNCTIONS (no Internet Identity required)
+
+  //
+  // Club Endpoints
+  //
+  public shared ({ caller }) func createClub(name : Text) : async Nat {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      Runtime.trap("Unauthorized: Only users can create clubs");
+    };
+    let callerProfile = switch (userProfiles.get(caller)) {
+      case (null) { { username = "Unknown"; bio = ""; carMake = ""; carModel = ""; carYear = 0; carMods = ""; carPhoto = null; totalPoints = 0; battleWins = 0; battleLosses = 0; lastSeen = 0 } };
+      case (?p) { p };
+    };
+    // Leave existing club if any
+    switch (playerClub.get(caller)) {
+      case (?oldId) {
+        switch (clubMembers.get(oldId)) {
+          case (null) {};
+          case (?members) {
+            let newList = List.empty<Principal>();
+            for (m in members.toArray().vals()) {
+              if (m != caller) { newList.add(m) };
+            };
+            clubMembers.add(oldId, newList);
+          };
+        };
+      };
+      case (null) {};
+    };
+    let newClub : Club = {
+      id = nextClubId;
+      name;
+      founderUsername = callerProfile.username;
+      totalPoints = 0;
+    };
+    clubs.add(nextClubId, newClub);
+    let members = List.empty<Principal>();
+    members.add(caller);
+    clubMembers.add(nextClubId, members);
+    playerClub.add(caller, nextClubId);
+    nextClubId += 1;
+    newClub.id;
+  };
+
+  public shared ({ caller }) func joinClub(clubId : Nat) : async () {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      Runtime.trap("Unauthorized: Only users can join clubs");
+    };
+    switch (clubs.get(clubId)) {
+      case (null) { Runtime.trap("Club not found") };
+      case (?_) {};
+    };
+    // Leave existing club if any
+    switch (playerClub.get(caller)) {
+      case (?oldId) {
+        if (oldId == clubId) { return }; // already in this club
+        switch (clubMembers.get(oldId)) {
+          case (null) {};
+          case (?members) {
+            let newList = List.empty<Principal>();
+            for (m in members.toArray().vals()) {
+              if (m != caller) { newList.add(m) };
+            };
+            clubMembers.add(oldId, newList);
+          };
+        };
+      };
+      case (null) {};
+    };
+    let members = switch (clubMembers.get(clubId)) {
+      case (null) { List.empty<Principal>() };
+      case (?m) { m };
+    };
+    members.add(caller);
+    clubMembers.add(clubId, members);
+    playerClub.add(caller, clubId);
+  };
+
+  public shared ({ caller }) func leaveClub() : async () {
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) {
+      Runtime.trap("Unauthorized: Only users can leave clubs");
+    };
+    switch (playerClub.get(caller)) {
+      case (null) {};
+      case (?cid) {
+        switch (clubMembers.get(cid)) {
+          case (null) {};
+          case (?members) {
+            let newList = List.empty<Principal>();
+            for (m in members.toArray().vals()) {
+              if (m != caller) { newList.add(m) };
+            };
+            clubMembers.add(cid, newList);
+          };
+        };
+        playerClub.remove(caller);
+      };
+    };
+  };
+
+  type ClubInfo = {
+    id : Nat;
+    name : Text;
+    founderUsername : Text;
+    totalPoints : Nat;
+    memberCount : Nat;
+    isMember : Bool;
+  };
+
+  public query ({ caller }) func getClubs() : async [ClubInfo] {
+    let result = clubs.values().toArray().map(func(c : Club) : ClubInfo {
+      let memberCount = switch (clubMembers.get(c.id)) {
+        case (null) { 0 };
+        case (?m) { m.size() };
+      };
+      let isMember = switch (playerClub.get(caller)) {
+        case (null) { false };
+        case (?cid) { cid == c.id };
+      };
+      { id = c.id; name = c.name; founderUsername = c.founderUsername; totalPoints = c.totalPoints; memberCount; isMember };
+    });
+    result.sort(func(a : ClubInfo, b : ClubInfo) : Order.Order { Nat.compare(b.totalPoints, a.totalPoints) });
+  };
+
+  public query ({ caller }) func getMyClub() : async ?ClubInfo {
+    switch (playerClub.get(caller)) {
+      case (null) { null };
+      case (?cid) {
+        switch (clubs.get(cid)) {
+          case (null) { null };
+          case (?c) {
+            let memberCount = switch (clubMembers.get(cid)) {
+              case (null) { 0 };
+              case (?m) { m.size() };
+            };
+            ?{ id = c.id; name = c.name; founderUsername = c.founderUsername; totalPoints = c.totalPoints; memberCount; isMember = true };
+          };
+        };
+      };
+    };
+  };
+
+  type ClubDetail = {
+    id : Nat;
+    name : Text;
+    founderUsername : Text;
+    totalPoints : Nat;
+    memberUsernames : [Text];
+  };
+
+  public query ({ caller }) func getClubById(clubId : Nat) : async ?ClubDetail {
+    switch (clubs.get(clubId)) {
+      case (null) { null };
+      case (?c) {
+        let memberUsernames = switch (clubMembers.get(clubId)) {
+          case (null) { [] };
+          case (?members) {
+            members.toArray().filterMap(func(p : Principal) : ?Text {
+              switch (userProfiles.get(p)) {
+                case (null) { null };
+                case (?prof) { ?prof.username };
+              };
+            });
+          };
+        };
+        ?{ id = c.id; name = c.name; founderUsername = c.founderUsername; totalPoints = c.totalPoints; memberUsernames };
+      };
+    };
+  };
+
+  // =====================================================================
+  let ADMIN_PASSWORD : Text = "TSK_ADMIN_2024";
+
+  type MeetupInfo = {
+    id : Nat;
+    location : Text;
+    time_ : Time.Time;
+    description : Text;
+    rsvpCount : Nat;
+  };
+
+  public query func adminGetMeetups(password : Text) : async [MeetupInfo] {
+    if (password != ADMIN_PASSWORD) {
+      Runtime.trap("Unauthorized: invalid admin password");
+    };
+    meetups.values().toArray().map(func(m : Meetup) : MeetupInfo {
+      {
+        id = m.id;
+        location = m.location;
+        time_ = m.time;
+        description = m.description;
+        rsvpCount = m.rsvps.size();
+      }
+    });
+  };
+
+  public shared func adminDeleteMeetup(password : Text, meetupId : Nat) : async Bool {
+    if (password != ADMIN_PASSWORD) {
+      return false;
+    };
+    switch (meetups.get(meetupId)) {
+      case (null) { false };
+      case (?_) {
+        meetups.remove(meetupId);
+        true
+      };
+    }
+  };
+
+  public shared func adminGrantAccess(password : Text, username : Text) : async Bool {
+    if (password != ADMIN_PASSWORD) {
+      return false;
+    };
+    let target = switch (findPrincipalByUsername(username)) {
+      case (null) { return false };
+      case (?p) { p };
+    };
+    let existing = switch (subscriptions.get(target)) {
+      case (null) { { trialStartNs = Time.now(); accessUntilNs = 0; adminGranted = false } };
+      case (?s) { s };
+    };
+    subscriptions.add(target, {
+      existing with
+      accessUntilNs = Time.now() + SUB_DAYS * DAY_NS;
+      adminGranted = true;
+    });
+    true
+  };
+
+  public shared func adminKickUser(password : Text, username : Text) : async Bool {
+    if (password != ADMIN_PASSWORD) {
+      return false;
+    };
+    let target = switch (findPrincipalByUsername(username)) {
+      case (null) { return false };
+      case (?p) { p };
+    };
+    let existing = switch (subscriptions.get(target)) {
+      case (null) { { trialStartNs = Time.now(); accessUntilNs = 0; adminGranted = false } };
+      case (?s) { s };
+    };
+    subscriptions.add(target, {
+      existing with
+      accessUntilNs = 0;
+      adminGranted = false;
+    });
+    true
+  };
+
+  public query func adminGetAllUsers(password : Text) : async [UserProfile] {
+    if (password != ADMIN_PASSWORD) {
+      Runtime.trap("Unauthorized: invalid admin password");
+    };
+    userProfiles.values().toArray();
+  };
+
 };

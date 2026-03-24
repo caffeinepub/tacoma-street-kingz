@@ -1,32 +1,25 @@
 # Tacoma Street Kingz
 
 ## Current State
-Full app exists with: Authorization, blob-storage, user profiles (server-side), missions (250+), race challenges (drag/drift, username-based, default win), meetups, chat, leaderboard, hide & seek, Facebook group link. UserProfile has username, bio, carMake, carModel, carYear, carMods, carPhoto, totalPoints, lastSeen.
+- HomeTab shows meetups (hub page) with RSVP/check-in but no delete for post owners
+- ClubsTab has create/join club UI but club creation fails silently with "Failed to create club" toast
+- Backend `createClub` requires `#user` role; `useActor` calls `_initializeAccessControlWithSecret` on login but may fail silently
 
 ## Requested Changes (Diff)
 
 ### Add
-- `battleWins` and `battleLosses` fields to UserProfile in the backend
-- When a race winner is declared (declareWinner or claimDefaultWin), increment winner's battleWins and loser's battleLosses
-- `getBattleRecord` query returning wins/losses for any user by principal
-- ~95 new missions to the missions list in MissionsTab, with tiered points
-- Battle record display (Wins / Losses) on the ProfileTab and leaderboard entries, visible to everyone
+- Delete button on each meetup post in HomeTab visible to: (a) the player who created it, (b) any admin
+- `createdByMe` tracking on locally-created meetups so creator can see their delete button
+- Re-registration call (`_initializeAccessControlWithSecret`) in ClubsTab `createClub` mutation to ensure user is registered before club creation
 
 ### Modify
-- UserProfile type: add battleWins and battleLosses Nat fields
-- declareWinner: also update winner battleWins + 1 and loser battleLosses + 1
-- claimDefaultWin: winner battleWins + 1, opponent battleLosses + 1
-- ProfileTab: show W/L record badge on profile card
-- Leaderboard entries: show W/L alongside points
+- HomeTab meetup items: show delete button when `isAdmin` OR when meetup was created by current user this session
+- ClubsTab `createMutation`: call `_initializeAccessControlWithSecret("")` before `createClub` to ensure user has `#user` role registered; improve error message to show actual error
+- ClubsTab `joinMutation`: same registration call before `joinClub`
 
 ### Remove
 - Nothing removed
 
 ## Implementation Plan
-1. Update backend UserProfile type to include battleWins and battleLosses
-2. Update declareWinner to track both winner and loser stats
-3. Update claimDefaultWin to track winner/loser stats
-4. Add getBattleRecord query
-5. Regenerate backend bindings
-6. Update ProfileTab to display W/L record from profile
-7. Add ~95 new missions to MissionsTab
+1. HomeTab.tsx: Add `createdByPrincipal` field to Meetup interface; set it to current user's principal when creating; show delete button when `isAdmin || meetup.createdByPrincipal === myPrincipal`; delete handler removes from local state (+ backend call if admin + backendId)
+2. ClubsTab.tsx: In `createMutation.mutationFn`, call `(actor as any)._initializeAccessControlWithSecret("")` before `actor.createClub(name)`; do same in `joinMutation.mutationFn`; catch and log actual error in onError

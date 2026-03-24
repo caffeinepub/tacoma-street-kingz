@@ -2177,7 +2177,22 @@ export default function MissionsTab() {
           src="/assets/generated/drift-car.dim_800x400.jpg"
           alt="Missions"
           className="w-full h-40 object-cover"
+          loading="lazy"
+          onError={(e) => {
+            const target = e.currentTarget as HTMLImageElement;
+            target.style.display = "none";
+            const placeholder = target.nextElementSibling as HTMLElement;
+            if (placeholder) placeholder.style.display = "flex";
+          }}
         />
+        <div
+          className="w-full h-40 bg-gradient-to-br from-zinc-900 to-zinc-800 items-center justify-center hidden"
+          aria-hidden="true"
+        >
+          <span className="text-2xl font-black text-neon-green font-display uppercase">
+            Missions
+          </span>
+        </div>
         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
         <div className="absolute bottom-0 left-0 right-0 p-4">
           <div className="flex items-center justify-between">
@@ -2213,6 +2228,30 @@ export default function MissionsTab() {
             </span>
           </div>
         )}
+
+        {/* Facebook Banner */}
+        <a
+          href="https://www.facebook.com/groups/1492046709209286/?ref=share&mibextid=NSMWBT"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-3 bg-blue-600/10 border border-blue-500/40 rounded-xl px-4 py-3 hover:bg-blue-600/20 transition-all group"
+        >
+          <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center flex-shrink-0 text-white font-black text-sm">
+            f
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold text-blue-400 uppercase tracking-wider">
+              Post All Content to Facebook
+            </p>
+            <p className="text-xs text-muted-foreground leading-snug">
+              All game content, photos, and videos must be posted to the Tacoma
+              Street Kingz Facebook page to count. Tap to open the group.
+            </p>
+          </div>
+          <span className="text-blue-400 text-xs font-bold group-hover:translate-x-0.5 transition-transform">
+            →
+          </span>
+        </a>
 
         {/* Missions List */}
         <div className="space-y-3" data-ocid="missions.list">

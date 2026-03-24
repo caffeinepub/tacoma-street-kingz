@@ -37,13 +37,24 @@ module {
     };
   };
 
+  // Auto-register a non-anonymous caller as a user if not already registered.
+  public func ensureUser(state : AccessControlState, caller : Principal) {
+    if (caller.isAnonymous()) {
+      Runtime.trap("Must be signed in");
+    };
+    switch (state.userRoles.get(caller)) {
+      case (?_) {}; // already registered
+      case (null) {
+        state.userRoles.add(caller, #user);
+      };
+    };
+  };
+
   public func getUserRole(state : AccessControlState, caller : Principal) : UserRole {
     if (caller.isAnonymous()) { return #guest };
     switch (state.userRoles.get(caller)) {
       case (?role) { role };
-      case (null) {
-        Runtime.trap("User is not registered");
-      };
+      case (null) { #user }; // treat unregistered non-anonymous as user
     };
   };
 
@@ -55,6 +66,7 @@ module {
   };
 
   public func hasPermission(state : AccessControlState, caller : Principal, requiredRole : UserRole) : Bool {
+    if (caller.isAnonymous() and requiredRole != #guest) { return false };
     let userRole = getUserRole(state, caller);
     if (userRole == #admin or requiredRole == #guest) { true } else {
       userRole == requiredRole;

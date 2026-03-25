@@ -19,33 +19,6 @@ interface Meetup {
   backendId?: number;
 }
 
-const SAMPLE_MEETUPS: Meetup[] = [
-  {
-    id: "m1",
-    location: "BK on 76th & Hosmer – Central Hub",
-    time: "Fri Mar 27, 9:00 PM",
-    description: "Weekly meetup at HQ. All makes welcome. Cops check: clean.",
-    createdBy: "TacomaKing",
-    rsvpCount: 24,
-  },
-  {
-    id: "m2",
-    location: "Pac Ave Mile – Tacoma",
-    time: "Sat Mar 28, 10:00 PM",
-    description: "Drag night at Pac Ave. Bracket-style. Bring your A-game.",
-    createdBy: "PacAveRacer",
-    rsvpCount: 17,
-  },
-  {
-    id: "m3",
-    location: "Spanaway Loop – South Tacoma",
-    time: "Sun Mar 29, 8:00 PM",
-    description: "Drift practice session. Cones set up. Learn the line.",
-    createdBy: "DriftKingWA",
-    rsvpCount: 11,
-  },
-];
-
 const LOCATIONS = [
   "BK on 76th & Hosmer – Central Hub",
   "Pac Ave Mile – Tacoma",
@@ -65,7 +38,7 @@ interface HomeTabProps {
 export default function HomeTab({ isAdmin = false }: HomeTabProps) {
   const { actor } = useActor();
   const { identity } = useInternetIdentity();
-  const [meetups, setMeetups] = useState<Meetup[]>(SAMPLE_MEETUPS);
+  const [meetups, setMeetups] = useState<Meetup[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [rsvpd, setRsvpd] = useState<Set<string>>(new Set());
   const [checkedIn, setCheckedIn] = useState<Set<string>>(new Set());

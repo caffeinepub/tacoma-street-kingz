@@ -862,7 +862,7 @@ public shared ({ caller }) func declareWinner(challengeId : Nat, winnerUsername 
   // Club Endpoints
   //
   public shared ({ caller }) func createClub(name : Text) : async Nat {
-    AccessControl.ensureUser(accessControlState, caller);
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) { Runtime.trap("Not authorized") };
     let callerProfile = switch (userProfiles.get(caller)) {
       case (null) { { username = "Unknown"; bio = ""; carMake = ""; carModel = ""; carYear = 0; carMods = ""; carPhoto = null; totalPoints = 0; battleWins = 0; battleLosses = 0; lastSeen = 0 } };
       case (?p) { p };
@@ -899,7 +899,7 @@ public shared ({ caller }) func declareWinner(challengeId : Nat, winnerUsername 
   };
 
   public shared ({ caller }) func joinClub(clubId : Nat) : async () {
-    AccessControl.ensureUser(accessControlState, caller);
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) { Runtime.trap("Not authorized") };
     switch (clubs.get(clubId)) {
       case (null) { Runtime.trap("Club not found") };
       case (?_) {};
@@ -931,7 +931,7 @@ public shared ({ caller }) func declareWinner(challengeId : Nat, winnerUsername 
   };
 
   public shared ({ caller }) func leaveClub() : async () {
-    AccessControl.ensureUser(accessControlState, caller);
+    if (not AccessControl.hasPermission(accessControlState, caller, #user)) { Runtime.trap("Not authorized") };
     switch (playerClub.get(caller)) {
       case (null) {};
       case (?cid) {

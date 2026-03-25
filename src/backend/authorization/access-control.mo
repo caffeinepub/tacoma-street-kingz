@@ -64,13 +64,4 @@ module {
   public func isAdmin(state : AccessControlState, caller : Principal) : Bool {
     getUserRole(state, caller) == #admin;
   };
-
-  // Auto-register caller as user if not already registered
-  public func ensureUser(state : AccessControlState, caller : Principal) {
-    if (caller.isAnonymous()) { Runtime.trap("Anonymous callers not allowed") };
-    switch (state.userRoles.get(caller)) {
-      case (?_) {}; // already registered
-      case (null) { state.userRoles.add(caller, #user) };
-    };
-  };
 };

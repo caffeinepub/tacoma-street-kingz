@@ -19,16 +19,6 @@ interface Meetup {
   backendId?: number;
 }
 
-const LOCATIONS = [
-  "BK on 76th & Hosmer – Central Hub",
-  "Pac Ave Mile – Tacoma",
-  "Spanaway Loop – South Tacoma",
-  "Portland Ave – East Tacoma",
-  "South Tacoma Way Strip",
-  "Prairie Ridge – East",
-  "Orting Valley Loop",
-];
-
 const ADMIN_PASSWORD = "TSK_ADMIN_2024";
 
 interface HomeTabProps {
@@ -211,21 +201,15 @@ export default function HomeTab({ isAdmin = false }: HomeTabProps) {
             <h4 className="text-xs font-bold uppercase tracking-wider text-neon-green">
               Post a Meetup
             </h4>
-            <select
+            <Input
+              placeholder="Location (e.g. BK on 76th, South Hill 7-11...)"
               value={newMeetup.location}
               onChange={(e) =>
                 setNewMeetup((p) => ({ ...p, location: e.target.value }))
               }
-              data-ocid="home.select"
-              className="w-full bg-input border border-border rounded-md px-3 py-2 text-sm text-foreground"
-            >
-              <option value="">Select location...</option>
-              {LOCATIONS.map((l) => (
-                <option key={l} value={l}>
-                  {l}
-                </option>
-              ))}
-            </select>
+              data-ocid="home.input.location"
+              className="bg-input border-border text-foreground text-sm"
+            />
             <Input
               placeholder="Time (e.g. Fri Mar 27, 9:00 PM)"
               value={newMeetup.time}
